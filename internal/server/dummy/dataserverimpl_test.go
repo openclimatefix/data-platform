@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	pb "github.com/openclimatefix/data-platform/internal/gen/ocf/dp"
 )
@@ -81,6 +82,45 @@ func TestCompositeLocationDummyRPCs(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NotNil(t, delResp)
+}
+
+func TestGetForecastAtTimestampDummy(t *testing.T) {
+	t.Parallel()
+
+	srv := &DataPlatformDataServiceServerImpl{}
+	locUUID := uuid.New().String()
+	ts := time.Date(2025, time.June, 21, 12, 0, 0, 0, time.UTC)
+
+	resp, err := srv.GetForecastAtTimestamp(t.Context(), &pb.GetForecastAtTimestampRequest{
+		LocationUuids: []string{locUUID},
+		EnergySource:  pb.EnergySource_ENERGY_SOURCE_SOLAR,
+		TimestampUtc:  timestamppb.New(ts),
+		Forecaster: &pb.Forecaster{
+			ForecasterName:    "test",
+			ForecasterVersion: "1.0",
+		},
+	})
+	require.NoError(t, err)
+	require.Len(t, resp.Values, 1)
+
+	v := resp.Values[0]
+	require.Equal(t, locUUID, v.LocationUuid)
+	require.Contains(t, v.OtherStatisticsFractions, "p10")
+	require.Contains(t, v.OtherStatisticsFractions, "p90")
+	require.InDelta(t, v.ValueFraction*0.95, v.OtherStatisticsFractions["p10"], 1e-6)
+	require.InDelta(t, v.ValueFraction*1.05, v.OtherStatisticsFractions["p90"], 1e-6)
+
+	defaultTsResp, err := srv.GetForecastAtTimestamp(t.Context(), &pb.GetForecastAtTimestampRequest{
+		LocationUuids: []string{locUUID},
+		EnergySource:  pb.EnergySource_ENERGY_SOURCE_SOLAR,
+		Forecaster: &pb.Forecaster{
+			ForecasterName:    "test",
+			ForecasterVersion: "1.0",
+		},
+	})
+	require.NoError(t, err)
+	require.NotNil(t, defaultTsResp.TimestampUtc)
+	require.WithinDuration(t, time.Now().UTC(), defaultTsResp.TimestampUtc.AsTime(), 2*time.Minute)
 }
 
 /*

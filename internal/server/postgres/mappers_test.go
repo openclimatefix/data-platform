@@ -433,6 +433,38 @@ func Test_mapObservationAsTimeseries(t *testing.T) {
 	require.Equal(t, uint64(2000), res.EffectiveCapacityWatts)
 }
 
+func Test_mapPredictionAtTime(t *testing.T) {
+	id := uuid.New()
+	p50 := int16(15000)
+	p10 := int16(3000)
+	p90 := int16(27000)
+	initTime := time.Date(2025, 2, 26, 12, 0, 0, 0, time.UTC)
+	createdTime := time.Date(2025, 2, 26, 12, 5, 0, 0, time.UTC)
+
+	res := mapPredictionAtTime(db.ListPredictionsAtTimeForLocationsRow{
+		GeometryUuid:  id,
+		GeometryName:  "gsp_1",
+		P50Sip:        p50,
+		P10Sip:        &p10,
+		P90Sip:        &p90,
+		CapacityWatts: 10000,
+		Latitude:      51.5,
+		Longitude:     -0.1,
+		InitTimeUtc:   pgtype.Timestamp{Time: initTime, Valid: true},
+		CreatedAtUtc:  pgtype.Timestamp{Time: createdTime, Valid: true},
+	})
+
+	require.Equal(t, id.String(), res.LocationUuid)
+	require.Equal(t, "gsp_1", res.LocationName)
+	require.InDelta(t, 0.5, res.ValueFraction, 0.0001)
+	require.Len(t, res.OtherStatisticsFractions, 2)
+	require.InDelta(t, 0.1, res.OtherStatisticsFractions["p10"], 0.0001)
+	require.InDelta(t, 0.9, res.OtherStatisticsFractions["p90"], 0.0001)
+	require.Equal(t, uint64(10000), res.EffectiveCapacityWatts)
+	require.Equal(t, initTime, res.InitializationTimestampUtc.AsTime())
+	require.Equal(t, createdTime, res.CreatedTimestampUtc.AsTime())
+}
+
 func Test_mapObservationAtTimestamp(t *testing.T) {
 	id := uuid.New()
 	createdTime := time.Date(2025, 2, 26, 12, 5, 0, 0, time.UTC)

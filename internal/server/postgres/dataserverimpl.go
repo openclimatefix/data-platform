@@ -928,11 +928,6 @@ func (s *DataPlatformDataServiceServerImpl) GetForecastAtTimestamp(
 
 	querier := db.New(ix.GetTxFromContext(ctx))
 
-	// Set default timestamp to now if not provided
-	if req.TimestampUtc == nil {
-		req.TimestampUtc = timestamppb.New(time.Now().UTC().Truncate(time.Minute))
-	}
-
 	// Get the relevant forecaster
 	cfprms := db.GetForecasterElseLatestParams{
 		ForecasterName:    req.Forecaster.ForecasterName,
@@ -960,11 +955,13 @@ func (s *DataPlatformDataServiceServerImpl) GetForecastAtTimestamp(
 		locUuids[i] = uuid.MustParse(locStr)
 	}
 
+	targetTime := timeptrToPgTimestamp(req.TimestampUtc)
+
 	lpprms := db.ListPredictionsAtTimeForLocationsParams{
 		GeometryUuids:      locUuids,
 		SourceTypeID:       int16(req.EnergySource),
 		ForecasterID:       dbForecaster.ForecasterID,
-		TargetTimestampUtc: pgtype.Timestamp{Time: req.TimestampUtc.AsTime(), Valid: true},
+		TargetTimestampUtc: targetTime,
 		HorizonMins:        0, // NOTE: May want to make this available to the RPC message
 	}
 
@@ -979,7 +976,7 @@ func (s *DataPlatformDataServiceServerImpl) GetForecastAtTimestamp(
 	values := MapSlice(dbPredictions, mapPredictionAtTime)
 
 	return &pb.GetForecastAtTimestampResponse{
-		TimestampUtc: req.TimestampUtc,
+		TimestampUtc: timestamppb.New(targetTime.Time),
 		Values:       values,
 	}, nil
 }

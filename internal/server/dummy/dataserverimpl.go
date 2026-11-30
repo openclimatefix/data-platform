@@ -540,10 +540,15 @@ func (d *DataPlatformDataServiceServerImpl) GetForecastAtTimestamp(
 	ctx context.Context,
 	req *pb.GetForecastAtTimestampRequest,
 ) (*pb.GetForecastAtTimestampResponse, error) {
+	if req.TimestampUtc == nil {
+		req.TimestampUtc = timestamppb.New(time.Now().UTC().Truncate(time.Minute))
+	}
+
 	values := make([]*pb.GetForecastAtTimestampResponse_Value, len(req.LocationUuids))
 	for i := range values {
 		ll := randomUkLngLat()
 		sd := determineIrradiance(req.TimestampUtc.AsTime(), ll)
+		irr := float32(sd.normalizedIrradiance())
 
 		values[i] = &pb.GetForecastAtTimestampResponse_Value{
 			LocationUuid: req.LocationUuids[i],
@@ -552,7 +557,11 @@ func (d *DataPlatformDataServiceServerImpl) GetForecastAtTimestamp(
 				Latitude:  float32(ll.latDegs),
 				Longitude: float32(ll.lonDegs),
 			},
-			ValueFraction:          float32(sd.normalizedIrradiance()),
+			ValueFraction: irr,
+			OtherStatisticsFractions: map[string]float32{
+				"p10": irr * 0.95,
+				"p90": irr * 1.05,
+			},
 			EffectiveCapacityWatts: 150e6,
 		}
 	}
