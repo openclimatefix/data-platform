@@ -217,3 +217,23 @@ $ make gen.proto.python
 
 This places the generated code in `gen/python`. See the `Makefile` for more external targets.
 
+### Making a Release
+
+To make a release of the SDK so clients can import from github, there needs to be a semver tag on
+the commit that is to be released. The versioning rules are:
+
+- patch bump: No change to the data contract. The SDK for vX.Y.4 is compatible with vX.Y.11
+- minor bump: Backwards compatible change to the data contract. The SDK for vX.4.Y is compatible
+  with vX.6.Y
+- major bump: Breaking change to the data contract. The SDK for v4.Y.Z is not compatible with v5.Y.Z
+
+Checkout the semver tag in question, and build the binaries:
+
+```bash
+$ git checkout vX.Y.Z
+$ make gen
+$ make gen.proto.python
+```
+
+Then upload the binaries in `gen/python/dist` to the GitHub release page for the tag.
+
