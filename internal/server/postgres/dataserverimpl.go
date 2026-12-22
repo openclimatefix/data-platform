@@ -1540,7 +1540,7 @@ func (s *DataPlatformDataServiceServerImpl) GetForecastAsTimeseries(
 
 	querier := db.New(ix.GetTxFromContext(ctx))
 
-	gsprms := db.GetSourceAtTimestampParams{
+	gsprms := db.GetSourceAtTimestampElseEarliestParams{
 		GeometryUuid: uuid.MustParse(req.LocationUuid),
 		SourceTypeID: int16(req.EnergySource.Number()),
 		AtTimestampUtc: pgtype.Timestamp{
@@ -1549,9 +1549,14 @@ func (s *DataPlatformDataServiceServerImpl) GetForecastAsTimeseries(
 		},
 	}
 
-	dbSource, err := querier.GetSourceAtTimestamp(ctx, gsprms)
+	dbSource, err := querier.GetSourceAtTimestampElseEarliest(ctx, gsprms)
 	if err != nil {
-		return nil, fmt.Errorf("no such location: %w", err)
+		return nil, fmt.Errorf(
+			"no such location '%s' with energy source '%s': %w",
+			req.LocationUuid,
+			req.EnergySource,
+			err,
+		)
 	}
 
 	// If in init time has been requested, only return the values for that single forecast.

@@ -144,6 +144,30 @@ WHERE
     AND s.source_type_id = $2
     AND s.sys_period @> sqlc.arg(at_timestamp_utc)::TIMESTAMP;
 
+-- name: GetSourceAtTimestampElseEarliest :one
+/* GetSourceAtTimestampElseEarliest returns the source for a given geometry and source type at a
+ * specific timestamp, falling back to the geometry's earliest known state when the timestamp
+ * predates it.
+ *
+ * This exists for read RPCs that use the source only to identify the location (name, uuid,
+ * source type) before querying time-ranged data. Pinning that lookup to the start of a requested
+ * window makes the whole RPC fail with NOT_FOUND whenever the window opens before the location
+ * was created, even if data exists later in the window. Here, no rows are returned only when the
+ * geometry has genuinely never had an entry for this source type.
+ */
+SELECT
+    s.geometry_uuid,
+    s.geometry_name,
+    s.source_type_id
+FROM loc.sources_mv AS s
+WHERE
+    s.geometry_uuid = $1
+    AND s.source_type_id = $2
+ORDER BY
+    (s.sys_period @> sqlc.arg(at_timestamp_utc)::TIMESTAMP) DESC,
+    LOWER(s.sys_period) ASC
+LIMIT 1;
+
 -- name: CheckSourceExists :one
 /* CheckSourceExists returns true if the given geometry and source type has ever had an entry. */
 SELECT EXISTS(

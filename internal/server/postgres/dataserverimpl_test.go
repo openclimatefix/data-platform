@@ -1724,6 +1724,107 @@ func TestGetForecastAsTimeseries(t *testing.T) {
 	}
 }
 
+// TestGetForecastAsTimeseriesBeforeLocationCreation asserts that requesting a time window that
+// opens before a location was created returns the forecasts that do exist (or an empty list)
+// rather than failing with NOT_FOUND. A genuinely unknown location must still return NOT_FOUND.
+func TestGetForecastAsTimeseriesBeforeLocationCreation(t *testing.T) {
+	// The location comes into existence at createdAt, mirroring a site registered mid-month.
+	createdAt := time.Date(2025, 12, 11, 8, 0, 0, 0, time.UTC)
+
+	metadata := createTestMetadata(t, map[string]any{"source": "test"})
+	siteResp := createTestLocation(
+		t,
+		"test_forecast_before_creation_site",
+		"POINT(-61.25 57.5)",
+		1000000,
+		createdAt,
+		metadata,
+		"GB",
+	)
+
+	fc := createTestForecaster(t, "test_forecast_before_creation_forecaster", "v1")
+
+	// A single hour-long forecast at 5 minute resolution, initialised just after creation.
+	initTime := createdAt.Add(time.Hour)
+	createTestForecast(
+		t,
+		siteResp.LocationUuid,
+		fc,
+		initTime,
+		generateTestForecastValues(12, 5),
+		initTime,
+	)
+
+	t.Run("Window entirely before creation returns empty, not NOT_FOUND", func(t *testing.T) {
+		resp, err := dc.GetForecastAsTimeseries(t.Context(), &pb.GetForecastAsTimeseriesRequest{
+			LocationUuid: siteResp.LocationUuid,
+			Forecaster:   fc,
+			EnergySource: pb.EnergySource_ENERGY_SOURCE_SOLAR,
+			HorizonMins:  0,
+			TimeWindow: &pb.TimeWindow{
+				StartTimestampUtc: timestamppb.New(createdAt.Add(-time.Hour * 24 * 30)),
+				EndTimestampUtc:   timestamppb.New(createdAt.Add(-time.Hour * 24 * 23)),
+			},
+		})
+		require.NoError(t, err)
+		require.NotNil(t, resp)
+		require.Empty(t, resp.Values)
+		require.Equal(t, siteResp.LocationUuid, resp.LocationUuid)
+	})
+
+	t.Run("Window straddling creation returns the forecasts after it", func(t *testing.T) {
+		resp, err := dc.GetForecastAsTimeseries(t.Context(), &pb.GetForecastAsTimeseriesRequest{
+			LocationUuid: siteResp.LocationUuid,
+			Forecaster:   fc,
+			EnergySource: pb.EnergySource_ENERGY_SOURCE_SOLAR,
+			HorizonMins:  0,
+			TimeWindow: &pb.TimeWindow{
+				StartTimestampUtc: timestamppb.New(createdAt.Add(-time.Hour * 24)),
+				EndTimestampUtc:   timestamppb.New(createdAt.Add(time.Hour * 24)),
+			},
+		})
+		require.NoError(t, err)
+		require.NotEmpty(t, resp.Values)
+
+		// Every returned value must sit at or after the location's first known state, and carry
+		// that state's capacity.
+		for _, v := range resp.Values {
+			require.False(t, v.TargetTimestampUtc.AsTime().Before(createdAt))
+			require.Equal(t, 1000000, int(v.EffectiveCapacityWatts))
+		}
+	})
+
+	t.Run("Unknown location still returns NOT_FOUND", func(t *testing.T) {
+		_, err := dc.GetForecastAsTimeseries(t.Context(), &pb.GetForecastAsTimeseriesRequest{
+			LocationUuid: uuid.New().String(),
+			Forecaster:   fc,
+			EnergySource: pb.EnergySource_ENERGY_SOURCE_SOLAR,
+			HorizonMins:  0,
+			TimeWindow: &pb.TimeWindow{
+				StartTimestampUtc: timestamppb.New(createdAt),
+				EndTimestampUtc:   timestamppb.New(createdAt.Add(time.Hour * 24)),
+			},
+		})
+		require.Error(t, err)
+		require.Equal(t, codes.NotFound, status.Code(err))
+	})
+
+	t.Run("Energy source the location does not have returns NOT_FOUND", func(t *testing.T) {
+		_, err := dc.GetForecastAsTimeseries(t.Context(), &pb.GetForecastAsTimeseriesRequest{
+			LocationUuid: siteResp.LocationUuid,
+			Forecaster:   fc,
+			EnergySource: pb.EnergySource_ENERGY_SOURCE_WIND,
+			HorizonMins:  0,
+			TimeWindow: &pb.TimeWindow{
+				StartTimestampUtc: timestamppb.New(createdAt),
+				EndTimestampUtc:   timestamppb.New(createdAt.Add(time.Hour * 24)),
+			},
+		})
+		require.Error(t, err)
+		require.Equal(t, codes.NotFound, status.Code(err))
+	})
+}
+
 func TestListLocationsLocationFilters(t *testing.T) {
 	pivotTime := time.Now().Truncate(time.Minute)
 	metadata := createTestMetadata(t, map[string]any{"source": "test"})
